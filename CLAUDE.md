@@ -33,9 +33,10 @@ every phase before anything is committed.
 ├── hooks/                     # enforcement, registered in settings.json
 │   ├── guard_remote.py        # no push/PR before the pull request phase
 │   ├── guard_agents.py        # phase agents stay in their folder, can't approve or commit
-│   └── log_tool_use.py        # logs every tool call for tools_used and the reports
+│   ├── log_tool_use.py        # logs every tool call for tools_used and the reports
+│   └── capture_qa.py          # records every question to the user and its answer
 └── settings.json
-scripts/                       # read_story.py, sdlc_status.py, tool_usage.py, trace_check.py, pr_body.py, sdlc_lib.py
+scripts/                       # read_story.py, sdlc_status.py, tool_usage.py, phase_state.py, trace_check.py, pr_body.py, sdlc_lib.py
 shop/                          # the stories' application code and tests (phase 5)
 docs/sdlc/<STORY-ID>/          # phase documents, on branch sdlc/<STORY-ID>
 ```
@@ -103,9 +104,10 @@ docs/sdlc/<STORY-ID>/
 ├── 06-review/
 ├── 07-verify/
 ├── 08-pull-request/
-└── reports/               # tool-usage reports, written by the orchestrator
-    ├── README.md          # one row per phase: newest version, calls, agents, blocks
-    └── 01-requirements.md # one section per approved version, newest first
+└── reports/               # written by the orchestrator only
+    ├── README.md          # one row per phase: newest version, calls, agents, blocks, questions
+    ├── 01-requirements.md # tool usage: one section per approved version, newest first
+    └── 01-requirements-qa.md  # every question and answer of the phase, per version
 ```
 
 - One branch per story, one pull request per story. Every phase's approval
@@ -183,6 +185,53 @@ git-ignored. What gets reviewed is the report each phase commits at approval.
   files written, calls the guards blocked, and a timeline.
 - Only the orchestrator writes `reports/`; phase agents can't (`guard_agents.py`).
 
+## Questions and answers
+
+Every question the pipeline puts to the user, and the answer, is recorded per phase.
+
+- The **`capture_qa.py`** hook runs before and after every `AskUserQuestion` call and
+  appends the round as shown (`asked`) and the answers (`answered`) to
+  `.claude/logs/phase-journal.jsonl` (git-ignored, per machine), with the same
+  story/phase/run tags as the tool-usage log. The orchestrator says what each round
+  is in the call's hidden `metadata.source`: `sdlc:clarify;round=<n>;area=<area>`,
+  `sdlc:gate` or `sdlc:control`.
+- Change requests typed in chat at the gate are recorded with
+  `python scripts/phase_state.py note --story <ID> --phase <id> --text "..."`.
+- At approval, `python scripts/phase_state.py qa-report --story <ID> --phase <id>`
+  writes `reports/<phase folder>-qa.md`, committed with the phase: rounds, questions
+  numbered Q1, Q2, … (matching the IDs the document cites), options, answers
+  ("decide for me" and "skip" are marked), gate decisions, change requests, and
+  attempts that were started over. Answers typed in chat outside a question
+  dialog are not captured.
+
+## Interrupted phases
+
+A phase that stops before it is approved and committed (the conversation ended,
+the session crashed) isn't started over by default. `python scripts/phase_state.py
+status --story <ID> --phase <id>` works out where it stopped from the journal, the
+tool-usage log, the document's front matter and `git status`:
+
+| State | Meaning | Continue does |
+| --- | --- | --- |
+| `interrupted:started` | agent ran, nothing saved | start normally (nothing to keep) |
+| `interrupted:questions` | rounds answered, no draft | new agent with the answers, asks only what's open |
+| `interrupted:pending-round` | last round asked, not answered | asks that round again, then as above |
+| `interrupted:draft` | draft written, not approved | straight to the approval gate |
+| `interrupted:changes` | changes requested, not applied | new agent revises the draft |
+| `interrupted:gate` | approved, not finished or committed | finishes the gate (report, commit) |
+
+`sdlc_status.py` shows the state and treats the phase as next. The `/sdlc`
+orchestrator then asks: **Continue where it left off**, **Start the phase over** or
+**Not now**. Continuing starts a new phase agent with a `RESUME:` block
+(`phase_state.py resume-brief`): the answered questions, the draft, pending change
+requests; every agent's definition says how to use it. The implementer also keeps
+`05-implementation/progress.md`, a task checklist, so it continues with the first
+unfinished task. Starting over (`phase_state.py abandon`) copies the attempt's
+uncommitted files to `.claude/logs/phase-state/<ID>/<phase>/attempt-<time>/` before
+removing or restoring them, keeps its answers in the journal as superseded, and
+touches `extra_writable` code (`shop/`) only with `--include-extra`, after a separate
+question to the user.
+
 ## Conventions for every phase
 
 - Human in the loop: questions and approvals go through `AskUserQuestion` in the
@@ -216,6 +265,9 @@ Registered in `.claude/settings.json`:
   the calling agent and the running phase to `.claude/logs/tool-usage.jsonl`
   (git-ignored). Shell commands keep only their first two words, so secrets aren't
   copied into the log. Both guards also log the calls they block.
+- **`capture_qa.py`** (before and after every `AskUserQuestion`) records the
+  questions and the answers in `.claude/logs/phase-journal.jsonl`; see
+  "Questions and answers". It never blocks anything.
 
 If a hook blocks a command, report it to the user; never work around it.
 

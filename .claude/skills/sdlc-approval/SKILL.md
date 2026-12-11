@@ -48,15 +48,19 @@ branches, and its open items.
 
 ## 3. Ask for approval
 
-Ask with `AskUserQuestion` (header "Approval"). The question names the story, the
-phase and the document, and states any open questions plainly; don't hide them.
+Ask with `AskUserQuestion` (header "Approval", `metadata: {"source": "sdlc:gate"}`).
+The question names the story, the phase and the document, and states any open
+questions plainly; don't hide them.
 
 - **Approve and commit**: go to step 4. For the phase with `opens_pull_request`
   in the pipeline config (phase 8), label it **Approve, commit and open the pull
   request**, and say in the question that approving pushes `sdlc/<STORY-ID>` to
   `origin` and opens one pull request into `main` with the document's title and
   description.
-- **Request changes**: ask what to change. Under the orchestrator, send it to the
+- **Request changes**: ask what to change, then record it, in the user's words:
+  `python scripts/phase_state.py note --story <STORY-ID> --phase <phase id> --kind change-request --text "<request>"`.
+  It goes into the Q&A report, and a resumed run applies it if this one is
+  interrupted before the revised draft is approved. Under the orchestrator, send it to the
   phase agent as `CHANGES: <request>` and relay any questions it returns; standalone,
   make the change yourself. Then go back to step 1 (the tool list is refreshed).
 - **Save draft, don't commit**: leave DOC as a Draft, uncommitted, and stop.
@@ -71,7 +75,7 @@ In DOC's front matter set `status: Approved`, `approved_by:` to the output of
 change history row: `| <version> | <date> | Approved | <name> |`. The tool list
 covers the work up to approval; the steps below aren't added to it.
 
-## 5. Write the tool-usage report
+## 5. Write the tool-usage and Q&A reports
 
 Run `python scripts/tool_usage.py finish --story <STORY-ID> --phase <phase id>`. It
 marks the approval in the log, stops tagging calls with this phase, and writes
@@ -81,6 +85,14 @@ prints both paths. If it fails, tell the user why and commit without the report;
 never write a report by hand. The report also counts the approval step, so its
 totals can be a few calls higher than `tools_used`.
 
+Then run `python scripts/phase_state.py qa-report --story <STORY-ID> --phase <phase id>`.
+It writes `reports/<phase folder>-qa.md`: every question put to the user in this
+version of the phase, by round, with the options and the answer (marked when it was
+"decide for me" or "skip"), the approval-gate decisions, the change requests, and
+the questions of any attempt that was started over. It refreshes
+`reports/README.md` too, and prints both paths. If it fails, tell the user why and
+commit without it; never write it by hand.
+
 ## 6. Commit on the story branch
 
 1. Branch `sdlc/<STORY-ID>` (the prefix is `branch_prefix` in the pipeline config).
@@ -88,7 +100,7 @@ totals can be a few calls higher than `tools_used`.
    `git switch -c sdlc/<STORY-ID>`. If switching fails, tell the user and ask how
    to proceed; never stash, reset or discard their changes.
 2. Stage **only** the phase's own files: `git add docs/sdlc/<STORY-ID>/<phase folder>/`,
-   plus the two report files `finish` printed, plus each of the phase's
+   plus the report files `finish` and `qa-report` printed, plus each of the phase's
    `extra_writable` paths from the pipeline config (for implementation,
    `git add shop/`). Then check `git status --short`: nothing else may be staged,
    and nothing generated (virtual environments, caches, local databases, secrets)

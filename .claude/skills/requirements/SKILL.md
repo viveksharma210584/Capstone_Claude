@@ -26,6 +26,9 @@ Input: `$ARGUMENTS`
   `--story <STORY-ID>` added once step 2 has found the ID. After
   step 5, follow the shared approval skill, `.claude/skills/sdlc-approval/SKILL.md`,
   for phase `requirements`.
+  Tag every `AskUserQuestion` call with `metadata: {"source": "sdlc:clarify;round=<n>;area=<area>"}`
+  (`sdlc:gate` for the approval question) so the `capture_qa.py` hook records
+  the round in the phase's Q&A report.
 
 ## Step 1 — Read the story
 

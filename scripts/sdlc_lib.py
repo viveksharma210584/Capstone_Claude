@@ -59,6 +59,11 @@ def report_path(config: dict, story: str, phase: dict) -> str:
     return f"{reports_dir(config, story)}/{phase['folder']}.md"
 
 
+def qa_report_path(config: dict, story: str, phase: dict) -> str:
+    """Repository-relative path of a phase's questions-and-answers report."""
+    return f"{reports_dir(config, story)}/{phase['folder']}-qa.md"
+
+
 def front_matter(text: str) -> dict[str, str]:
     """Top-level `key: value` pairs of a document's YAML front matter.
 

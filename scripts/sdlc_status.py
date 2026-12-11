@@ -11,6 +11,11 @@ A phase whose document was built on an earlier version of another phase's docume
 **outdated**: it counts as not done, so it becomes the next phase again. A review
 phase's `verdict` is shown next to its status.
 
+A phase that was started but stopped before it was approved and committed is
+**interrupted** (see scripts/phase_state.py): it shows what was saved (answered
+question rounds, a draft, an approval not yet committed) and is the next phase, so
+the orchestrator can offer to continue it rather than start it over.
+
 Usage:
   python scripts/sdlc_status.py SHOP-151          # table for people
   python scripts/sdlc_status.py SHOP-151 --json   # for the /sdlc orchestrator
@@ -30,6 +35,8 @@ from sdlc_lib import (  # noqa: E402
     REPO, PipelineConfigError, document_path, front_matter, front_matter_list, load_pipeline,
     parse_input, report_path,
 )
+from phase_state import JOURNAL_REL, describe, phase_progress, read_journal  # noqa: E402
+from tool_usage import LOG_REL, read_log  # noqa: E402
 
 STORY_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
@@ -49,6 +56,7 @@ def story_status(story: str, root: Path = REPO) -> dict:
     phases = []
     next_phase = None
     versions: dict[str, str] = {}  # "02-architecture/architecture.md" -> its current version
+    tool_entries, journal = read_log(root / LOG_REL), read_journal(root / JOURNAL_REL)
     for p in config["phases"]:
         rel = document_path(config, story, p)
         path = root / rel
@@ -72,8 +80,13 @@ def story_status(story: str, root: Path = REPO) -> dict:
             "verdict": fm.get("verdict", ""),
             "outdated": outdated,  # non-empty: built on an older version of an earlier phase
         }
+        progress = phase_progress(root, story, p["id"], config=config,
+                                  tool_entries=tool_entries, journal=journal)
+        entry["progress"] = progress["state"]  # not-started | approved | interrupted:<where>
+        entry["progress_detail"] = describe(progress) if progress["state"].startswith("interrupted") else ""
         phases.append(entry)
-        if next_phase is None and (status.lower() != "approved" or outdated):
+        interrupted = progress["state"].startswith("interrupted")
+        if next_phase is None and (status.lower() != "approved" or outdated or interrupted):
             next_phase = entry["id"]
     return {
         "story": story,
@@ -117,6 +130,8 @@ def main(argv: list[str] | None = None) -> int:
         verdict = f", verdict: {p['verdict']}" if p["verdict"] else ""
         report = f"  (tool usage: {p['report']})" if p["report"] else ""
         print(f"  {p['number']}. {p['id']:<20} {p['status']}{version}{approved}{verdict}{runnable}{report}")
+        if p["progress_detail"]:
+            print(f"     {'':<20} {p['progress_detail']}")
         for why in p["outdated"]:
             print(f"     {'':<20} OUTDATED: {why}; run this phase again")
     print(f"Next phase: {result['next_phase'] or 'none, all phases approved'}")

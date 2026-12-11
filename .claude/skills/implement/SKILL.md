@@ -21,6 +21,9 @@ Input: `$ARGUMENTS`
   `python scripts/tool_usage.py start --phase implementation --story <STORY-ID>`.
   After step 6, follow `.claude/skills/sdlc-approval/SKILL.md` for phase
   `implementation`.
+  Tag every `AskUserQuestion` call with `metadata: {"source": "sdlc:clarify;round=<n>;area=<area>"}`
+  (`sdlc:gate` for the approval question) so the `capture_qa.py` hook records
+  the round in the phase's Q&A report.
 
 ## Step 1 — Check and read the inputs
 
@@ -30,7 +33,9 @@ Input: `$ARGUMENTS`
 - Read the plan in full, and the parts of the architecture and requirements each
   task cites. The plan's environment section says how to install and test.
 - `git status --short -- shop/` should print nothing: you start from committed
-  code. If it doesn't, stop and report what is uncommitted.
+  code. If it doesn't, stop and report what is uncommitted. The exception is a
+  resumed run (a `RESUME:` block in your prompt): then the uncommitted changes are
+  your interrupted run's work; read `progress.md` (step 3) and carry on.
 - **Revision** (the document exists, e.g. the code review or verification sent
   findings back): bump `version`, set `status: Draft`, reset `approved_by`,
   `approved_on` to `null` and `tools_used` to `[]`, update `inputs`, add a change
@@ -58,6 +63,12 @@ For each task `IT-n` in plan order:
 3. Run that task's tests, then the whole suite. Fix failures before moving on.
 4. Note the task's status (Done / Partial / Not done), its files and tests, and any
    deviation from the plan with the reason.
+5. Update `docs/sdlc/<STORY-ID>/05-implementation/progress.md` before starting the
+   next task: one checklist line per plan task, e.g.
+   `- [x] IT-3 Done: shop/notes.py, tests/test_notes.py (12 passed)` or
+   `- [ ] IT-4 Not started`. Write it before the first task too, with every task
+   unticked. If the run is interrupted, the next run resumes from this list instead
+   of starting the phase over. It is committed with the phase.
 
 Follow the plan and the architecture. When something can't be built as planned,
 make the smallest change that keeps to the requirements, record it as a deviation,

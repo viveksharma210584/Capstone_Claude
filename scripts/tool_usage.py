@@ -38,6 +38,7 @@ from sdlc_lib import (  # noqa: E402
     find_phase,
     front_matter,
     load_pipeline,
+    qa_report_path,
     report_path,
     reports_dir,
 )
@@ -48,6 +49,7 @@ SKIP_TOOLS = {"SubagentHandback"}
 FILE_TOOLS = ("Write", "Edit", "NotebookEdit")
 MAX_TARGETS = 5
 MAX_TIMELINE = 300
+QA_META = re.compile(r"<!-- qa: (\{.*?\}) -->")
 SECTION = re.compile(r"<!-- report: (?P<meta>\{.*?\}) -->\n.*?<!-- end report -->\n?", re.DOTALL)
 
 
@@ -285,20 +287,24 @@ def write_overview(root: Path, config: dict, story: str) -> Path:
             continue
         meta = json.loads(m.group("meta"))
         approved = f"{meta['approved_on']} by {meta['approved_by']}" if meta["status"].lower() == "approved" else ""
+        qa_path = root / qa_report_path(config, story, p)
+        qa = QA_META.search(qa_path.read_text(encoding="utf-8")) if qa_path.is_file() else None
+        qa_cell = (f"{json.loads(qa.group(1)).get('questions', 0)} in "
+                   f"{json.loads(qa.group(1)).get('rounds', 0)} round(s), [{qa_path.name}]({qa_path.name})") if qa else ""
         rows.append([
             f"{p['number']}. {p['id']}", meta["version"], meta["status"], approved, meta["calls"],
             meta["blocked"], ", ".join(f"{a} {n}" for a, n in meta["agents"].items()),
-            meta["elapsed"], f"[{path.name}]({path.name})",
+            meta["elapsed"], f"[{path.name}]({path.name})", qa_cell,
         ])
     lines = [
         f"# Tool-usage reports: {story}",
         "",
-        "One report per phase, generated from the tool-usage log at each approval. "
-        "This table shows the newest version of each phase.",
+        "One report per phase, generated from the tool-usage log at each approval, and "
+        "one questions-and-answers record per phase. This table shows the newest version of each phase.",
         "",
     ]
     lines += _table(["Phase", "Version", "Status", "Approved", "Tool calls", "Blocked", "By agent",
-                     "Time span", "Report"], rows)
+                     "Time span", "Report", "Questions"], rows)
     path = root / reports_dir(config, story) / "README.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")

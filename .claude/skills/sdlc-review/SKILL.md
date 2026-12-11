@@ -21,6 +21,9 @@ Input: `$ARGUMENTS`
   step 5, follow `.claude/skills/sdlc-approval/SKILL.md` for phase `review`. If you
   wrote the code in this same conversation, say so: the review is meant to be
   independent.
+  Tag every `AskUserQuestion` call with `metadata: {"source": "sdlc:clarify;round=<n>;area=<area>"}`
+  (`sdlc:gate` for the approval question) so the `capture_qa.py` hook records
+  the round in the phase's Q&A report.
 
 ## Step 1 — Check and read the inputs
 

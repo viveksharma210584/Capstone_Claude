@@ -113,6 +113,13 @@ class PhaseStateTests(unittest.TestCase):
         self.assertEqual([x["id"] for x in p["pending_round"]["questions"]], ["Q2", "Q3"])
         self.assertEqual(len(p["answered"]), 1)
         self.assertIn("round 2 not answered", describe(p))
+        # Resumed: the round is asked again and answered; it keeps Q2-Q3.
+        t3 = self.ask([q("Queue?"), q("Retry?")], round=2, area="Errors", run="r2")
+        self.answer(t3, {"Queue?": "No", "Retry?": "Yes (Recommended)"}, run="r2")
+        p = self.progress()
+        self.assertEqual(p["state"], "interrupted:questions")
+        self.assertEqual([x["id"] for x in p["answered"]], ["Q1", "Q2", "Q3"])
+        self.assertEqual((p["next_question"], p["next_round"]), ("Q4", 3))
 
     def test_draft_then_change_request(self):
         self.call()
@@ -130,6 +137,16 @@ class PhaseStateTests(unittest.TestCase):
         # The revised draft goes back to the gate: the request is no longer pending.
         self.ask([q("Approve?", "Approval")], kind="gate")
         self.assertEqual(self.progress()["state"], "interrupted:draft")
+
+    def test_change_request_in_the_same_second_as_the_gate_is_pending(self):
+        self.call()
+        self.write_doc("Draft", "1.0")
+        g = self.ask([q("Approve?", "Approval")], kind="gate")
+        self.answer(g, {"Approve?": "Request changes"})
+        self.minute -= 2  # the note is logged in the gate question's second
+        self.put("phase-journal.jsonl", event="note", kind="change-request", story="SHOP-1",
+                 phase="architecture", text="Rename C-2")
+        self.assertEqual(self.progress()["change_requests"], ["Rename C-2"])
 
     def test_approved_and_committed_is_done_but_uncommitted_approval_is_interrupted(self):
         self.git_repo()
@@ -246,6 +263,7 @@ class PhaseStateTests(unittest.TestCase):
         arch = result["phases"][1]
         self.assertEqual(result["next_phase"], "architecture")
         self.assertEqual(arch["progress"], "interrupted:questions")
+        self.assertEqual(arch["status"], "in progress (no document yet)")
         self.assertIn("1 round(s) answered", arch["progress_detail"])
         self.assertEqual(result["phases"][2]["progress"], "not-started")
 

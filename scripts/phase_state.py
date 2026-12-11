@@ -145,6 +145,9 @@ def numbered(rounds: list[dict]) -> list[dict]:
     """Clarification rounds with their questions numbered Q1, Q2, ... and their round number."""
     out, n = [], 0
     clarify = [r for r in rounds if r["asked"].get("kind", "clarify") == "clarify"]
+    # A round left unanswered and followed by another was asked again (resume) or
+    # dropped: it gets no question numbers, so the re-asked round keeps its IDs.
+    clarify = [r for i, r in enumerate(clarify) if r["answered"] is not None or i == len(clarify) - 1]
     for idx, r in enumerate(clarify, 1):
         qs = []
         for q in r["asked"].get("questions") or []:
@@ -206,9 +209,11 @@ def phase_progress(root: Path, story: str, phase_id: str, *, config: dict | None
     attempt = [e for e in between(mine, begin, None) if e.get("event") != "abandoned"]
     rounds = rounds_of(attempt)
     clarify = numbered(rounds)
-    gates = [r for r in rounds if r["asked"].get("kind") == "gate"]
-    last_gate = _parse_ts(gates[-1]["asked"]["ts"]) if gates else None
-    changes = [e["text"] for e in between(attempt, last_gate, None)
+    # Change requests made after the last time the gate was asked: by position in the
+    # journal, not time, since a note can share its second with the gate question.
+    gate_at = max((i for i, e in enumerate(attempt) if e.get("event") == "asked" and e.get("kind") == "gate"),
+                  default=-1)
+    changes = [e["text"] for e in attempt[gate_at + 1:]
                if e.get("event") == "note" and e.get("kind") == "change-request"]
     stamps = [_parse_ts(e["ts"]) for e in calls + attempt]
     last_activity = max(stamps) if stamps else None

@@ -86,6 +86,8 @@ def story_status(story: str, root: Path = REPO) -> dict:
         entry["progress_detail"] = describe(progress) if progress["state"].startswith("interrupted") else ""
         phases.append(entry)
         interrupted = progress["state"].startswith("interrupted")
+        if interrupted and not path.is_file():
+            entry["status"] = "in progress (no document yet)"
         if next_phase is None and (status.lower() != "approved" or outdated or interrupted):
             next_phase = entry["id"]
     return {
